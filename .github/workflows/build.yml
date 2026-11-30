@@ -106,15 +106,52 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Check it is safe to publish
+        id: guard
+        env:
+          IS_PRIVATE: ${{ github.event.repository.private }}
+          API_KEY: ${{ secrets.API_ENCRYPTION_KEY }}
+          OTA_PASSWORD: ${{ secrets.OTA_PASSWORD }}
+          AP_PASSWORD: ${{ secrets.FALLBACK_AP_PASSWORD }}
+        run: |
+          if [ "$IS_PRIVATE" != "true" ]; then
+            echo "::warning::Release skipped: the firmware embeds the API key and OTA password, so it must not be published from a public repo."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$API_KEY" ] || [ -z "$OTA_PASSWORD" ] || [ -z "$AP_PASSWORD" ]; then
+            echo "::warning::Release skipped: repo secrets are missing, so the build used random keys that Home Assistant would reject."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.publish == 'true'
         with:
           path: dist
           merge-multiple: true
+
+      - name: Pick release tag
+        if: steps.guard.outputs.publish == 'true'
+        id: tag
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=build-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: softprops/action-gh-release@v2
+        if: steps.guard.outputs.publish == 'true'
         with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: Firmware ${{ steps.tag.outputs.name }}
+          body: |
+            ESPHome ${{ env.ESPHOME_VERSION }}, commit ${{ github.sha }}.
+            Use `*-firmware.factory.bin` for the first USB flash and `*-firmware.ota.bin` for Wi-Fi updates.
           files: dist/*.bin
