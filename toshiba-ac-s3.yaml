@@ -1,0 +1,35 @@
+substitutions:
+  ac_tx_pin: GPIO12
+  ac_rx_pin: GPIO13
+
+packages:
+  common: !include common.yaml
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  level: ${log_level}
+  initial_level: NONE
+  hardware_uart: USB_SERIAL_JTAG
+
+web_server:
+  port: 80
+  version: 3
+
+improv_serial:
+
+text:
+  - platform: template
+    name: AC Label
+    icon: mdi:tag-text
+    mode: text
+    optimistic: true
+    restore_value: true
+    initial_value: Toshiba Air Conditioner
+    min_length: 0
+    max_length: 40

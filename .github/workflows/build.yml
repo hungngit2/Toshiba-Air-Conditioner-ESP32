@@ -1,0 +1,120 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+    paths: ["*.yaml", ".github/workflows/build.yml"]
+    tags: ["v*"]
+  pull_request:
+    paths: ["*.yaml", ".github/workflows/build.yml"]
+  workflow_dispatch:
+    inputs:
+      board:
+        description: Board to build
+        type: choice
+        default: all
+        options: [all, s3, nodemcu]
+      esphome_version:
+        description: ESPHome version
+        default: "2026.11.1"
+
+env:
+  ESPHOME_VERSION: ${{ inputs.esphome_version || '2026.11.1' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [s3, nodemcu]
+    steps:
+      - name: Skip unselected board
+        id: gate
+        env:
+          SELECTED: ${{ inputs.board || 'all' }}
+        run: |
+          if [ "$SELECTED" != "all" ] && [ "$SELECTED" != "${{ matrix.board }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          python-version: "3.13"
+
+      - uses: actions/cache@v4
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          path: |
+            ~/.cache/esphome
+            ~/.platformio
+          key: esphome-${{ env.ESPHOME_VERSION }}-${{ matrix.board }}-${{ hashFiles('common.yaml', 'toshiba-ac-*.yaml') }}
+          restore-keys: esphome-${{ env.ESPHOME_VERSION }}-${{ matrix.board }}-
+
+      - name: Install ESPHome
+        if: steps.gate.outputs.skip != 'true'
+        run: pip install "esphome==${ESPHOME_VERSION}"
+
+      - name: Write secrets.yaml
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          API_KEY: ${{ secrets.API_ENCRYPTION_KEY }}
+          OTA_PASSWORD: ${{ secrets.OTA_PASSWORD }}
+          AP_PASSWORD: ${{ secrets.FALLBACK_AP_PASSWORD }}
+        run: |
+          if [ -z "$API_KEY" ] || [ -z "$OTA_PASSWORD" ] || [ -z "$AP_PASSWORD" ]; then
+            echo "::warning::Repo secrets missing, using random values. Add API_ENCRYPTION_KEY, OTA_PASSWORD and FALLBACK_AP_PASSWORD or Home Assistant will not accept this build."
+            API_KEY="${API_KEY:-$(openssl rand -base64 32)}"
+            OTA_PASSWORD="${OTA_PASSWORD:-$(openssl rand -hex 12)}"
+            AP_PASSWORD="${AP_PASSWORD:-$(openssl rand -hex 6)}"
+          fi
+          {
+            echo "api_encryption_key: \"$API_KEY\""
+            echo "ota_password: \"$OTA_PASSWORD\""
+            echo "fallback_ap_password: \"$AP_PASSWORD\""
+          } > secrets.yaml
+
+      - name: Validate config
+        if: steps.gate.outputs.skip != 'true'
+        run: esphome config toshiba-ac-${{ matrix.board }}.yaml
+
+      - name: Compile
+        if: steps.gate.outputs.skip != 'true'
+        run: esphome compile toshiba-ac-${{ matrix.board }}.yaml
+
+      - name: Collect binaries
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          out=dist/${{ matrix.board }}
+          mkdir -p "$out"
+          find .esphome/build -name 'firmware*.bin' -exec cp -n {} "$out"/ \;
+          for f in "$out"/*.bin; do
+            mv "$f" "$out/toshiba-ac-${{ matrix.board }}-$(basename "$f")"
+          done
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          name: firmware-${{ matrix.board }}
+          path: dist/${{ matrix.board }}/*.bin
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.bin

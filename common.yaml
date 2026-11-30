@@ -1,0 +1,109 @@
+substitutions:
+  device_name: toshiba-air-conditioner
+  friendly_name: Toshiba Air Conditioner
+  climate_id: toshiba_ac
+  ac_tx_pin: GPIO5
+  ac_rx_pin: GPIO4
+  ap_ssid: Toshiba AC Setup
+  log_level: DEBUG
+  api_max_connections: "4"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: true
+  min_version: "2026.11.0"
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/pedobry/esphome_toshiba_suzumi
+    components: [toshiba_suzumi]
+    refresh: 1d
+
+api:
+  max_connections: ${api_max_connections}
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ap:
+    ssid: "${ap_ssid}"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+time:
+  - platform: homeassistant
+    id: hass_time
+
+uart:
+  id: ac_uart
+  tx_pin: ${ac_tx_pin}
+  rx_pin: ${ac_rx_pin}
+  baud_rate: 9600
+  parity: EVEN
+  data_bits: 8
+  stop_bits: 1
+
+climate:
+  - platform: toshiba_suzumi
+    id: ${climate_id}
+    name: ${friendly_name}
+    uart_id: ac_uart
+    time_id: hass_time
+    supported_presets:
+      - "Standard"
+      - "Hi POWER"
+      - "ECO"
+    disable_wifi_led: true
+    on_state:
+      - lambda: |-
+          const char *preset = "Standard";
+          if (x.preset == CLIMATE_PRESET_ECO) preset = "ECO";
+          else if (x.preset == CLIMATE_PRESET_BOOST) preset = "Hi POWER";
+          ESP_LOGI("ac_trace", "mode=%s preset=%s target=%.1f current=%.1f",
+                   LOG_STR_ARG(climate_mode_to_string(x.mode)), preset,
+                   x.target_temperature, x.current_temperature);
+    indoor_temp:
+      name: Indoor Temperature
+    outdoor_temp:
+      name: Outdoor Temperature
+    power_select:
+      name: Power Level
+    air_direction:
+      name: Air Direction
+    self_clean:
+      name: Self Clean
+    error_code:
+      name: Error Code
+
+select:
+  - platform: logger
+    name: Log Level
+
+text_sensor:
+  - platform: template
+    name: Active Preset
+    icon: mdi:fan-auto
+    lambda: |-
+      auto *c = id(${climate_id});
+      if (c->preset == CLIMATE_PRESET_ECO) return std::string("ECO");
+      if (c->preset == CLIMATE_PRESET_BOOST) return std::string("Hi POWER");
+      return std::string("Standard");
+    update_interval: 10s
+
+button:
+  - platform: restart
+    name: Restart
+  - platform: template
+    name: Detect AC Features Again
+    icon: mdi:magnify-scan
+    entity_category: config
+    on_press:
+      then:
+        - lambda: id(${climate_id})->reset_capabilities();
