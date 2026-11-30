@@ -23,6 +23,23 @@ web_server:
 
 improv_serial:
 
+sensor:
+  - platform: internal_temperature
+    name: Chip Temperature
+    entity_category: diagnostic
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: IP Address
+      entity_category: diagnostic
+    mac_address:
+      name: MAC Address
+      entity_category: diagnostic
+  - platform: version
+    name: Firmware Version
+    entity_category: diagnostic
+
 text:
   - platform: template
     name: AC Label

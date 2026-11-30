@@ -86,6 +86,15 @@ select:
   - platform: logger
     name: Log Level
 
+sensor:
+  - platform: wifi_signal
+    name: WiFi Signal
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: uptime
+    name: Uptime
+    entity_category: diagnostic
+
 text_sensor:
   - platform: template
     name: Active Preset
