@@ -59,10 +59,22 @@ else
   args+=(--device "${ports[0]}")
 fi
 
-case " $* " in
-  *" --logs "*) args+=("$@") ;;
-  *) args+=(--no-logs "$@") ;;
-esac
+globals=()
+rest=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -s|--substitution)
+      [ $# -ge 3 ] || { echo "$1 needs a key and a value"; exit 1; }
+      globals+=("$1" "$2" "$3"); shift 3 ;;
+    *) rest+=("$1"); shift ;;
+  esac
+done
 
-echo "+ $esphome ${args[*]}"
-exec "$esphome" "${args[@]}"
+case " ${rest[*]-} " in
+  *" --logs "*) ;;
+  *) args+=(--no-logs) ;;
+esac
+[ ${#rest[@]} -eq 0 ] || args+=("${rest[@]}")
+
+echo "+ $esphome ${globals[*]-} ${args[*]}"
+exec "$esphome" ${globals[@]+"${globals[@]}"} "${args[@]}"

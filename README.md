@@ -8,6 +8,7 @@ community component [pedobry/esphome_toshiba_suzumi](https://github.com/pedobry/
 | | |
 |---|---|
 | Indoor unit | **RAS-H10D1KCVE2** (board data no. `NO.020402`, shown as "serial" in Home Assistant but the same on every unit of this model) |
+| Also works on | **RAS-13NKVRG**, the newer design of the same unit (same behaviour and the same config) |
 | Indoor board | WP-050-01 |
 | Connector | CN22, 4 pin |
 | Protocol profile | 2 (the unit pushes its own diagnostics) |
